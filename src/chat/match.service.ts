@@ -11,6 +11,21 @@ export class MatchService {
   private readonly waiting = new Map<string, WaitingUser>();
   private readonly matches = new Map<string, ActiveMatch>();
   private readonly blocked = new Map<string, Set<string>>();
+  private readonly onlineSockets = new Set<string>();
+
+  markOnline(socketId: string) {
+    this.onlineSockets.add(socketId);
+    return this.onlineSockets.size;
+  }
+
+  markOffline(socketId: string) {
+    this.onlineSockets.delete(socketId);
+    return this.onlineSockets.size;
+  }
+
+  getOnlineCount() {
+    return this.onlineSockets.size;
+  }
 
   enqueue(socketId: string, mode: ChatMode, profile: PublicProfile) {
     this.remove(socketId);
@@ -59,7 +74,14 @@ export class MatchService {
     return partnerId;
   }
 
-  stats() { return { waiting: this.waiting.size, connected: this.matches.size, activeChats: this.matches.size / 2 }; }
+  stats() {
+    return {
+      online: this.onlineSockets.size,
+      waiting: this.waiting.size,
+      connected: this.matches.size,
+      activeChats: this.matches.size / 2,
+    };
+  }
 
   private normalizeProfile(profile: PublicProfile): PublicProfile {
     return {
