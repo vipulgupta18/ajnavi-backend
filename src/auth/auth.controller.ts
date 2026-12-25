@@ -3,6 +3,7 @@ import { InjectRepository } from "@nestjs/typeorm";
 import { Repository } from "typeorm";
 import { Request } from "express";
 import { MailService } from "../mail/mail.service";
+import { MatchService } from "../chat/match.service";
 import { LoginDto } from "./dto/login.dto";
 import { User } from "../entities/user.entity";
 
@@ -10,6 +11,7 @@ import { User } from "../entities/user.entity";
 export class AuthController {
   constructor(
     private readonly mailService: MailService,
+    private readonly matches: MatchService,
     @InjectRepository(User) private readonly userRepo: Repository<User>,
   ) {}
 
@@ -27,6 +29,17 @@ export class AuthController {
           message: "No account found with this email. Please sign up first.",
         },
         HttpStatus.NOT_FOUND,
+      );
+    }
+
+    if (this.matches.isEmailOnline(cleanEmail)) {
+      throw new HttpException(
+        {
+          success: false,
+          alreadyActive: true,
+          message: "This email is already connected on another device. Please leave or close that chat first.",
+        },
+        HttpStatus.CONFLICT,
       );
     }
 

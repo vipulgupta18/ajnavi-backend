@@ -10,6 +10,7 @@ import { Session } from "../entities/session.entity";
 
 class MatchDto {
   @IsIn(["text", "video"]) mode: ChatMode = "text";
+  @IsOptional() @IsString() @MaxLength(120) email?: string;
   @IsOptional() @IsObject() profile: PublicProfile = { name: "Stranger", country: "", interests: [] };
   @IsOptional() @IsArray() @IsString({ each: true }) interests: string[] = [];
 }
@@ -52,10 +53,29 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   }
 
   @SubscribeMessage("find-match")
-  async find(@ConnectedSocket() client: Socket, @MessageBody() body: MatchDto): Promise<{ queued: true } | void> {
+  async find(@ConnectedSocket() client: Socket, @MessageBody() body: MatchDto): Promise<{ queued: true } | { error: "already-connected" } | void> {
+    const cleanEmail = this.matches.normalizeEmail(body?.email);
+    if (cleanEmail) {
+      const existingSocketId = this.matches.getSocketByEmail(cleanEmail);
+      if (existingSocketId && existingSocketId !== client.id) {
+        const existingSocket = this.server.sockets.sockets.get(existingSocketId);
+        if (existingSocket && existingSocket.connected) {
+          this.logger.warn(`Blocked duplicate chat session for ${cleanEmail} (active: ${existingSocketId}, attempted: ${client.id})`);
+          client.emit("session-conflict", {
+            message: "This email is already connected on another device. Please leave or close that chat first.",
+          });
+          return { error: "already-connected" };
+        }
+        // Clean up stale socket reference if it is no longer connected
+        this.matches.unregisterSocket(existingSocketId);
+        this.matches.remove(existingSocketId);
+      }
+      this.matches.registerEmail(client.id, cleanEmail);
+    }
+
     await this.leave(client);
     const profile = { ...(body?.profile ?? {}), interests: body?.interests ?? body?.profile?.interests ?? [] } as PublicProfile;
-    const match = this.matches.enqueue(client.id, body?.mode ?? "text", profile);
+    const match = this.matches.enqueue(client.id, body?.mode ?? "text", profile, cleanEmail);
     if (!match) return { queued: true };
     const partner = this.server.sockets.sockets.get(match.partnerId);
     if (!partner) { this.matches.remove(client.id); return this.find(client, body); }
@@ -91,6 +111,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   @SubscribeMessage("leave-chat")
   async explicitLeave(@ConnectedSocket() client: Socket) {
+    this.matches.unregisterSocket(client.id);
     await this.leave(client);
   }
 

@@ -3,7 +3,7 @@ import { randomUUID } from "crypto";
 
 export type ChatMode = "text" | "video";
 export type PublicProfile = { name: string; country: string; interests: string[] };
-type WaitingUser = { socketId: string; mode: ChatMode; profile: PublicProfile; joinedAt: number };
+type WaitingUser = { socketId: string; mode: ChatMode; email: string | null; profile: PublicProfile; joinedAt: number };
 type ActiveMatch = { partnerId: string; roomId: string };
 
 @Injectable()
@@ -12,6 +12,45 @@ export class MatchService {
   private readonly matches = new Map<string, ActiveMatch>();
   private readonly blocked = new Map<string, Set<string>>();
   private readonly onlineSockets = new Set<string>();
+  private readonly emailToSocket = new Map<string, string>();
+  private readonly socketToEmail = new Map<string, string>();
+
+  normalizeEmail(email?: string | null): string | null {
+    const clean = String(email ?? "").trim().toLowerCase();
+    return clean && clean.includes("@") ? clean.slice(0, 120) : null;
+  }
+
+  getSocketByEmail(email?: string | null): string | null {
+    const clean = this.normalizeEmail(email);
+    return clean ? (this.emailToSocket.get(clean) ?? null) : null;
+  }
+
+  isEmailOnline(email?: string | null): boolean {
+    const socketId = this.getSocketByEmail(email);
+    return Boolean(socketId && this.onlineSockets.has(socketId));
+  }
+
+  registerEmail(socketId: string, email?: string | null) {
+    const clean = this.normalizeEmail(email);
+    const previousEmail = this.socketToEmail.get(socketId);
+    if (previousEmail && previousEmail !== clean && this.emailToSocket.get(previousEmail) === socketId) {
+      this.emailToSocket.delete(previousEmail);
+    }
+    if (!clean) {
+      this.socketToEmail.delete(socketId);
+      return;
+    }
+    this.emailToSocket.set(clean, socketId);
+    this.socketToEmail.set(socketId, clean);
+  }
+
+  unregisterSocket(socketId: string) {
+    const email = this.socketToEmail.get(socketId);
+    if (email && this.emailToSocket.get(email) === socketId) {
+      this.emailToSocket.delete(email);
+    }
+    this.socketToEmail.delete(socketId);
+  }
 
   markOnline(socketId: string) {
     this.onlineSockets.add(socketId);
@@ -20,6 +59,7 @@ export class MatchService {
 
   markOffline(socketId: string) {
     this.onlineSockets.delete(socketId);
+    this.unregisterSocket(socketId);
     return this.onlineSockets.size;
   }
 
@@ -27,11 +67,13 @@ export class MatchService {
     return this.onlineSockets.size;
   }
 
-  enqueue(socketId: string, mode: ChatMode, profile: PublicProfile) {
+  enqueue(socketId: string, mode: ChatMode, profile: PublicProfile, email?: string | null) {
     this.remove(socketId);
     const normalized = this.normalizeProfile(profile);
+    const cleanEmail = this.normalizeEmail(email) ?? this.socketToEmail.get(socketId) ?? null;
     const candidates = [...this.waiting.values()].filter((candidate) =>
       candidate.mode === mode &&
+      (!cleanEmail || !candidate.email || candidate.email !== cleanEmail) &&
       !this.blocked.get(socketId)?.has(candidate.socketId) &&
       !this.blocked.get(candidate.socketId)?.has(socketId),
     ).sort((a, b) => {
@@ -40,7 +82,10 @@ export class MatchService {
       return scoreB - scoreA || a.joinedAt - b.joinedAt;
     });
     const partner = candidates[0];
-    if (!partner) { this.waiting.set(socketId, { socketId, mode, profile: normalized, joinedAt: Date.now() }); return null; }
+    if (!partner) {
+      this.waiting.set(socketId, { socketId, mode, email: cleanEmail, profile: normalized, joinedAt: Date.now() });
+      return null;
+    }
     this.waiting.delete(partner.socketId);
     const roomId = randomUUID();
     this.matches.set(socketId, { partnerId: partner.socketId, roomId });
