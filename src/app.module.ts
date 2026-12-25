@@ -9,6 +9,7 @@ import { MailService } from "./mail/mail.service";
 import { Report } from "./entities/report.entity";
 import { Session } from "./entities/session.entity";
 import { User } from "./entities/user.entity";
+import { RtcController } from "./rtc/rtc.controller";
 
 @Module({
   imports: [
@@ -28,7 +29,7 @@ import { User } from "./entities/user.entity";
             url: databaseUrl,
             ssl: { rejectUnauthorized: false },
             entities: [Report, Session, User],
-            synchronize: true,
+            synchronize: false,
           };
         }
         return {
@@ -46,7 +47,7 @@ import { User } from "./entities/user.entity";
     }),
     TypeOrmModule.forFeature([Report, Session, User]),
   ],
-  controllers: [AppController, AuthController],
+  controllers: [AppController, AuthController, RtcController],
   providers: [ChatGateway, MatchService, MailService],
 })
 export class AppModule {}

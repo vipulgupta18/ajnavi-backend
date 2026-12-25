@@ -1,0 +1,25 @@
+# Copy to /etc/turnserver.conf on the TURN VPS.
+# Replace the placeholders and use a real TLS certificate.
+
+listening-port=3478
+tls-listening-port=5349
+fingerprint
+use-auth-secret
+static-auth-secret=REPLACE_WITH_THE_SAME_TURN_SECRET_USED_BY_NESTJS
+realm=turn.ajnavi.live
+server-name=turn.ajnavi.live
+
+cert=/etc/letsencrypt/live/turn.ajnavi.live/fullchain.pem
+pkey=/etc/letsencrypt/live/turn.ajnavi.live/privkey.pem
+
+no-cli
+no-multicast-peers
+no-loopback-peers
+stale-nonce=600
+
+# Open these relay ports in the VPS firewall.
+min-port=49152
+max-port=65535
+
+# If the TURN VPS is behind NAT, uncomment and set its public/private mapping.
+# external-ip=PUBLIC_IP/PRIVATE_IP
