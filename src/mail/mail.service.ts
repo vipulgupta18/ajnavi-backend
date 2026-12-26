@@ -12,6 +12,7 @@ export class MailService {
   }
 
   private initTransporter() {
+    if (this.config.get<string>("RESEND_API_KEY")) return;
     const host = this.config.get<string>("SMTP_HOST", "smtp.gmail.com");
     const port = Number(this.config.get<number>("SMTP_PORT", 465));
     const user = this.config.get<string>("SMTP_USER", "ajnavi.live@gmail.com");
@@ -94,6 +95,26 @@ export class MailService {
         </body>
       </html>
     `;
+
+    const apiKey = this.config.get<string>("RESEND_API_KEY");
+    if (apiKey) {
+      const from = this.config.get<string>("MAIL_FROM");
+      if (!from) return { sent: false, message: "Email sender is not configured." };
+      try {
+        const response = await fetch("https://api.resend.com/emails", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ from, to: [toEmail], subject, html,
+            text: `You have successfully logged in to Ajnavi at ${now}. Welcome to Ajnavi!` }),
+          signal: AbortSignal.timeout(10000),
+        });
+        if (!response.ok) throw new Error(`Email provider returned HTTP ${response.status}`);
+        return { sent: true, message: "Notification email sent." };
+      } catch {
+        this.logger.error("HTTPS email delivery failed.");
+        return { sent: false, message: "Notification email could not be delivered." };
+      }
+    }
 
     if (!this.transporter) {
       this.logger.log(`[SIMULATED EMAIL] To: ${toEmail} | Subject: ${subject} | Time: ${now}`);
